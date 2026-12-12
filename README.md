@@ -119,7 +119,7 @@ pw-record --target <app> ┘（pw-record 会先吐 24 字节 AU 头，用 tail -
 | `omarchy-bar set huang.snapcast <键> <值>` | 保存配置 / 选音源时（把设置写进 shell.json） |
 | 读 `Server.GetStatus` | 只有你点「自动发现服务器」时，且只发往局域网 `_snapcast._tcp` 广播出来的地址 |
 
-不需要 root，不用 sudo/polkit，不联网下载任何东西，没有自更新。
+不需要 root，不需要任何提权（polkit 也不用），不联网下载任何东西，没有自更新。
 
 ## 已知限制
 
