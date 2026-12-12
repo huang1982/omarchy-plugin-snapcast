@@ -1,0 +1,10 @@
+[Unit]
+Description=Push desktop audio to Snapcast TCP source
+
+[Service]
+Type=simple
+ExecStart=%h/.config/omarchy/plugins/huang.snapcast/bin/snapcast-push start
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=3
+SuccessExitStatus=143

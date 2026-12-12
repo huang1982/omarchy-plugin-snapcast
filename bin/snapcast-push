@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/snapcast-push.env"
+
+configure() {
+  local host="${2:-127.0.0.1}"
+  local port="${3:-5532}"
+  local mode="${4:-system}"
+  local target="${5:-}"
+  if [[ ! "$host" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+    echo "invalid host: $host" >&2
+    return 2
+  fi
+  if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then
+    echo "invalid port: $port" >&2
+    return 2
+  fi
+  case "$mode" in
+    system|app) ;;
+    *) mode="system" ;;
+  esac
+  if [[ ! "$target" =~ ^[A-Za-z0-9._:[:space:]-]{0,120}$ ]]; then
+    echo "invalid target: $target" >&2
+    return 2
+  fi
+  printf 'SNAPCAST_HOST=%q\nSNAPCAST_PORT=%q\nSNAPCAST_MODE=%q\nSNAPCAST_TARGET=%q\n' \
+    "$host" "$port" "$mode" "$target" > "$config"
+}
+
+start_stream() {
+  if [[ -f "$config" ]]; then
+    # shellcheck disable=SC1090
+    source "$config"
+  fi
+  local host="${SNAPCAST_HOST:-127.0.0.1}"
+  local port="${SNAPCAST_PORT:-5532}"
+  local mode="${SNAPCAST_MODE:-system}"
+  local target="${SNAPCAST_TARGET:-}"
+
+  trap 'pkill -P $$ 2>/dev/null || true' TERM INT
+
+  if [[ "$mode" == "app" && -n "$target" ]]; then
+    # pw-record writes a 24-byte AU header to stdout; snapcast needs raw PCM.
+    pw-record --target "$target" --format s16 --rate 48000 --channels 2 - \
+      | tail -c +25 \
+      | socat - "TCP:$host:$port"
+  else
+    parec -d @DEFAULT_MONITOR@ --format=s16le --rate=48000 --channels=2 --latency-msec=100 \
+      | socat - "TCP:$host:$port"
+  fi
+}
+
+case "${1:-start}" in
+  configure) configure "$@" ;;
+  start|"") start_stream ;;
+  *)
+    echo "usage: $0 [configure HOST PORT [MODE TARGET]|start]" >&2
+    exit 2
+    ;;
+esac

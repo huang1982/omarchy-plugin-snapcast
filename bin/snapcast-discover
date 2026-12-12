@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+request='{"jsonrpc":"2.0","id":1,"method":"Server.GetStatus"}'
+results=()
+declare -A seen=()
+
+while IFS= read -r line; do
+  [[ "$line" == "=;"* ]] || continue
+  IFS=';' read -r -a fields <<< "$line"
+  [[ "${fields[2]}" == "IPv4" ]] || continue
+  ip="${fields[7]}"
+  hostname="${fields[6]}"
+  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+
+  status="$(curl -sS -m 3 -H 'Content-Type: application/json' --data "$request" \
+    "http://$ip:1780/jsonrpc" 2>/dev/null)"
+  if [[ -z "$status" ]]; then
+    status="$(printf '%s\n' "$request" | timeout 3 socat - "TCP:$ip:1705" 2>/dev/null | head -1)"
+  fi
+  [[ -z "$status" ]] && continue
+
+  entry="$(jq -c --arg ip "$ip" --arg host "$hostname" '
+    [.result.server.streams[]
+     | select(.uri.scheme == "tcp")
+     | {
+         name: $host,
+         host: $ip,
+         port: ((.uri.host | split(":") | last) | tonumber),
+         stream: .id
+       }] | .[0] // empty' <<< "$status" 2>/dev/null)" || continue
+  [[ -z "$entry" ]] && continue
+
+  port="$(jq -r '.port' <<< "$entry")"
+  key="$ip:$port"
+  if [[ -z "${seen[$key]:-}" ]]; then
+    seen[$key]=1
+    results+=("$entry")
+  fi
+done < <(timeout 6 avahi-browse -rp _snapcast._tcp 2>/dev/null)
+
+if (( ${#results[@]} == 0 )); then
+  echo '[]'
+else
+  printf '%s\n' "${results[@]}" | jq -s -c '.'
+fi

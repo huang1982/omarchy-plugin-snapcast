@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "huang.snapcast",
+  "name": "Snapcast Push",
+  "version": "1.0.0",
+  "author": "huang",
+  "license": "MIT",
+  "description": "Toggle streaming desktop audio to a Snapcast server from the Omarchy bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Snapcast Push",
+    "description": "Send system or per-app audio to a Snapcast TCP source.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "host": "127.0.0.1",
+      "port": 5532,
+      "webPort": 1780,
+      "mode": "system",
+      "target": ""
+    },
+    "schema": [
+      {
+        "key": "host",
+        "type": "string",
+        "label": "Snapcast server host",
+        "defaultValue": "127.0.0.1"
+      },
+      {
+        "key": "port",
+        "type": "integer",
+        "label": "Snapcast TCP source port",
+        "min": 1,
+        "max": 65535,
+        "step": 1,
+        "defaultValue": 5532
+      },
+      {
+        "key": "webPort",
+        "type": "integer",
+        "label": "Snapweb port",
+        "min": 1,
+        "max": 65535,
+        "step": 1,
+        "defaultValue": 1780
+      },
+      {
+        "key": "mode",
+        "type": "string",
+        "label": "Audio source mode (system or app)",
+        "defaultValue": "system"
+      },
+      {
+        "key": "target",
+        "type": "string",
+        "label": "PipeWire node name when mode is app",
+        "defaultValue": ""
+      }
+    ]
+  }
+}
