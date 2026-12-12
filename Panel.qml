@@ -142,9 +142,17 @@ Panel {
     target = mode === "app" ? String(setting("target", "") || "") : ""
   }
 
-  function configure(newHost, newPort) {
+  // Writing the settings and restarting the service are one operation: the
+  // restart happens only after the write succeeded, and a failed write is
+  // reported instead of claiming the settings were saved (the stream would
+  // otherwise keep running on the previous destination or source).
+  property bool restartAfterConfigure: false
+  property string pendingStatus: ""
+
+  function configure(newHost, newPort, restart) {
     var h = newHost !== undefined && newHost !== null && newHost !== "" ? newHost : host
     var p = newPort !== undefined && newPort !== null && newPort !== "" ? newPort : port
+    if (restart === true) restartAfterConfigure = true
     if (configureProc.running) {
       configurePending = true
       pendingHost = h
@@ -193,12 +201,9 @@ Panel {
       persistPortProc.command = ["omarchy-bar", "set", "huang.snapcast", "port", String(p)]
       persistPortProc.running = true
     }
-    configure(h, p)
-    if (active) {
-      actionProc.command = ["systemctl", "--user", "restart", service]
-      actionProc.running = true
-    }
-    statusMessage = strings.t("config.saved").arg(h + ":" + p)
+    // Reported once the write and the restart both succeeded.
+    pendingStatus = strings.t("config.saved").arg(h + ":" + p)
+    configure(h, p, true)
   }
 
   function discover() {
@@ -254,10 +259,9 @@ Panel {
       persistTargetProc.command = ["omarchy-bar", "set", "huang.snapcast", "target", target]
       persistTargetProc.running = true
     }
-    if (active) {
-      actionProc.command = ["systemctl", "--user", "restart", service]
-      actionProc.running = true
-    }
+    // The restart waits for the settings write (see configureProc.onExited).
+    pendingStatus = ""
+    configure(host, port, true)
     close()
   }
 
@@ -279,6 +283,14 @@ Panel {
     id: configureProc
     command: [root.scriptPath, "configure", root.host, String(root.port), root.mode, root.target]
     onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        // Never restart on stale settings, and never report success.
+        root.restartAfterConfigure = false
+        root.configurePending = false
+        root.pendingStatus = ""
+        root.statusMessage = strings.t("config.writeFailed")
+        return
+      }
       if (root.configurePending) {
         root.configurePending = false
         var h = root.pendingHost
@@ -286,6 +298,22 @@ Panel {
         root.pendingHost = ""
         root.pendingPort = ""
         root.configure(h, p)
+        return
+      }
+      if (root.restartAfterConfigure) {
+        root.restartAfterConfigure = false
+        if (!root.active) {
+          root.statusMessage = root.pendingStatus !== "" ? root.pendingStatus : root.statusMessage
+          root.pendingStatus = ""
+          return
+        }
+        actionProc.command = ["systemctl", "--user", "restart", root.service]
+        actionProc.running = true
+        return
+      }
+      if (root.pendingStatus !== "") {
+        root.statusMessage = root.pendingStatus
+        root.pendingStatus = ""
       }
     }
   }
@@ -355,7 +383,15 @@ Panel {
 
   Process {
     id: actionProc
-    onExited: function(exitCode) { root.refresh() }
+    onExited: function(exitCode) {
+      if (root.pendingStatus !== "") {
+        root.statusMessage = exitCode === 0
+          ? root.pendingStatus
+          : strings.t("config.restartFailed")
+        root.pendingStatus = ""
+      }
+      root.refresh()
+    }
   }
 
   Timer {

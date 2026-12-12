@@ -20,5 +20,7 @@
   "config.copied": "Copied to clipboard",
   "config.invalid": "Invalid address or port",
   "config.saved": "Saved %1",
+  "config.writeFailed": "Could not write the settings — the stream was left on the previous configuration.",
+  "config.restartFailed": "Settings saved, but restarting the service failed.",
   "config.back": "Back to sources"
 }

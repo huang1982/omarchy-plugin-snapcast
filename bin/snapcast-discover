@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
+# Prints a JSON array of {name, host, port, stream} for reachable snapcast
+# servers. Bounded on purpose: every reply comes from whatever answers on the
+# LAN, so each read has a byte cap, each request a timeout, and the whole scan
+# a deadline (marketplace review, #18059).
 set -uo pipefail
 
 request='{"jsonrpc":"2.0","id":1,"method":"Server.GetStatus"}'
 results=()
 declare -A seen=()
 
-while IFS= read -r line; do
-  [[ "$line" == "=;"* ]] || continue
-  IFS=';' read -r -a fields <<< "$line"
-  [[ "${fields[2]}" == "IPv4" ]] || continue
-  ip="${fields[7]}"
-  hostname="${fields[6]}"
-  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+max_candidates=16      # how many advertised servers we probe at most
+max_bytes=262144       # 256 KiB per reply: plenty for Server.GetStatus
+deadline=$(( SECONDS + 12 ))
 
+probe() {
+  local ip="$1" hostname="$2" status entry port key
   status="$(curl -sS -m 3 -H 'Content-Type: application/json' --data "$request" \
-    "http://$ip:1780/jsonrpc" 2>/dev/null)"
+    "http://$ip:1780/jsonrpc" 2>/dev/null | head -c "$max_bytes")"
   if [[ -z "$status" ]]; then
-    status="$(printf '%s\n' "$request" | timeout 3 socat - "TCP:$ip:1705" 2>/dev/null | head -1)"
+    status="$(printf '%s\n' "$request" | timeout 3 socat - "TCP:$ip:1705" 2>/dev/null \
+      | head -c "$max_bytes" | head -1)"
   fi
-  [[ -z "$status" ]] && continue
+  [[ -z "$status" ]] && return 0
 
   entry="$(jq -c --arg ip "$ip" --arg host "$hostname" '
     [.result.server.streams[]
@@ -28,15 +31,32 @@ while IFS= read -r line; do
          host: $ip,
          port: ((.uri.host | split(":") | last) | tonumber),
          stream: .id
-       }] | .[0] // empty' <<< "$status" 2>/dev/null)" || continue
-  [[ -z "$entry" ]] && continue
+       }] | .[0] // empty' <<< "$status" 2>/dev/null)" || return 0
+  [[ -z "$entry" ]] && return 0
 
-  port="$(jq -r '.port' <<< "$entry")"
+  port="$(jq -r '.port' <<< "$entry" 2>/dev/null)"
+  [[ -z "$port" ]] && return 0
+
   key="$ip:$port"
   if [[ -z "${seen[$key]:-}" ]]; then
     seen[$key]=1
     results+=("$entry")
   fi
+}
+
+candidates=0
+while IFS= read -r line; do
+  (( SECONDS < deadline )) || break
+  line="${line:0:4096}"
+  [[ "$line" == "=;"* ]] || continue
+  IFS=';' read -r -a fields <<< "$line"
+  [[ "${fields[2]:-}" == "IPv4" ]] || continue
+  ip="${fields[7]:-}"
+  hostname="${fields[6]:-}"
+  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+  (( candidates < max_candidates )) || break
+  candidates=$(( candidates + 1 ))
+  probe "$ip" "$hostname"
 done < <(timeout 6 avahi-browse -rp _snapcast._tcp 2>/dev/null)
 
 if (( ${#results[@]} == 0 )); then

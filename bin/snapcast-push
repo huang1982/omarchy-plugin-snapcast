@@ -24,8 +24,20 @@ configure() {
     echo "invalid target: $target" >&2
     return 2
   fi
-  printf 'SNAPCAST_HOST=%q\nSNAPCAST_PORT=%q\nSNAPCAST_MODE=%q\nSNAPCAST_TARGET=%q\n' \
-    "$host" "$port" "$mode" "$target" > "$config"
+  # App mode with no target would quietly stream the whole system instead.
+  if [[ "$mode" == "app" && -z "$target" ]]; then
+    echo "app mode needs a target node" >&2
+    return 2
+  fi
+  local tmp
+  tmp="$(mktemp "${config}.XXXXXX")" || return 1
+  if ! printf 'SNAPCAST_HOST=%q\nSNAPCAST_PORT=%q\nSNAPCAST_MODE=%q\nSNAPCAST_TARGET=%q\n' \
+    "$host" "$port" "$mode" "$target" > "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  # Atomic, so the service never reads a half-written file.
+  mv -f "$tmp" "$config"
 }
 
 start_stream() {
@@ -40,7 +52,13 @@ start_stream() {
 
   trap 'pkill -P $$ 2>/dev/null || true' TERM INT
 
-  if [[ "$mode" == "app" && -n "$target" ]]; then
+  if [[ "$mode" == "app" ]]; then
+    # No target means we cannot know what to capture: refuse rather than
+    # silently streaming the whole system (marketplace review, #18059).
+    if [[ -z "$target" ]]; then
+      echo "app mode needs a target node" >&2
+      exit 2
+    fi
     # pw-record writes a 24-byte AU header to stdout; snapcast needs raw PCM.
     pw-record --target "$target" --format s16 --rate 48000 --channels 2 - \
       | tail -c +25 \

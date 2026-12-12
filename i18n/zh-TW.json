@@ -20,5 +20,7 @@
   "config.copied": "已複製到剪貼簿",
   "config.invalid": "位址或連接埠無效",
   "config.saved": "已儲存 %1",
+  "config.writeFailed": "寫入設定失敗，仍使用原本的設定。",
+  "config.restartFailed": "設定已儲存，但重啟服務失敗。",
   "config.back": "返回音源列表"
 }

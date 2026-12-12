@@ -63,18 +63,21 @@ omarchy plugin add https://github.com/huang1982/omarchy-plugin-snapcast --enable
 
 **B. 手动放到插件目录**
 
+从 GitHub 页面 Code → Download ZIP 下载，解压后把目录放到
+`~/.config/omarchy/plugins/huang.snapcast`，然后：
+
 ```bash
-git clone https://github.com/huang1982/omarchy-plugin-snapcast \
-  ~/.config/omarchy/plugins/huang.snapcast
 omarchy plugin enable huang.snapcast
 ```
 
-**C. 依赖**（Arch）
+**C. 依赖**（Arch，需要管理员权限）
 
 ```bash
-sudo pacman -S --needed socat jq avahi
+pacman -S --needed socat jq avahi
 # curl、pipewire、wl-clipboard 一般已装
 ```
+
+插件本身不提权，也不需要 root：只有这一步装系统包需要管理员权限。
 
 `avahi` 只影响"自动发现"，不装也能手动填地址。
 
@@ -88,6 +91,12 @@ systemctl --user daemon-reload
 ```
 
 不用 `enable`——点状态栏图标就是 start，再点就是 stop。
+
+## 写入与重启的顺序
+
+改配置时先原子写入 `~/.config/snapcast-push.env`（临时文件 + `mv`），写成功
+才重启服务；写失败不重启、也不会显示“已保存”，服务继续用原来的配置。
+重启失败会单独提示。`app` 模式没有目标节点时直接拒绝，不会退回去采集整个系统。
 
 ## 工作原理
 
