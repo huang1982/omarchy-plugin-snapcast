@@ -122,5 +122,39 @@ rm -f "$tmp/calls"
 check "start refuses app mode with an empty target" test "$?" -eq 2
 check "refused start captures nothing" test ! -e "$tmp/calls"
 
+# Start gating (issue #18059): a Start must wait for the selected settings to
+# be applied, and re-apply them after a failed write. Gate.js is a plain
+# function library, so it can be checked without a running shell.
+if command -v node >/dev/null 2>&1; then
+  gate_out=$(node -e '
+    const fs = require("fs")
+    const src = fs.readFileSync(process.argv[1], "utf8").replace(/^\.pragma library\s*/, "")
+    eval(src)
+    const cases = [
+      ["clean settings start now", { running: false, dirty: false }, "start"],
+      ["a write in flight waits", { running: true, dirty: false }, "wait"],
+      ["a failed write re-applies first", { running: false, dirty: true }, "reapply"],
+      ["a write in flight outranks a failed one", { running: true, dirty: true }, "wait"],
+      ["no state starts", null, "start"]
+    ]
+    let bad = 0
+    for (const [name, state, want] of cases) {
+      const got = startGate(state)
+      if (got === want) console.log(`ok   ${name}`)
+      else { bad++; console.log(`FAIL ${name}: got ${got}, want ${want}`) }
+    }
+    process.exit(bad === 0 ? 0 : 1)
+  ' "$repo/Gate.js" 2>&1)
+  gate_rc=$?
+  printf '%s\n' "$gate_out"
+  if [ "$gate_rc" -eq 0 ]; then
+    pass=$((pass + 5))
+  else
+    fail=$((fail + 1))
+  fi
+else
+  printf 'skip start gating checks (node not installed)\n'
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 (( fail == 0 ))

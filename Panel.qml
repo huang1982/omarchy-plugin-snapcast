@@ -5,6 +5,7 @@ import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Gate.js" as Gate
 
 Panel {
   id: root
@@ -191,13 +192,17 @@ Panel {
       actionProc.running = true
       return
     }
-    if (configureProc.running || configurePending || persistHostProc.running || persistPortProc.running) {
+    var gate = Gate.startGate({
+      running: configureProc.running || configurePending || persistHostProc.running || persistPortProc.running,
+      dirty: configDirty
+    })
+    if (gate === "wait") {
       startAfterConfigure = true
       pendingStatus = ""
       statusMessage = strings.t("config.waiting")
       return
     }
-    if (configDirty) {
+    if (gate === "reapply") {
       startAfterConfigure = true
       configure(undefined, undefined, false)
       return
