@@ -22,5 +22,6 @@
   "config.saved": "已保存 %1",
   "config.writeFailed": "写入配置失败，仍使用原来的配置。",
   "config.restartFailed": "配置已保存，但重启服务失败。",
+  "config.waiting": "正在等待配置应用…",
   "config.back": "返回音源列表"
 }

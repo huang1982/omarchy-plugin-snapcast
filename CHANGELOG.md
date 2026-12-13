@@ -1,3 +1,17 @@
+## 1.0.2 — 2026-12-12
+
+市场 review 第二轮（issue #18059）的最后一条 Medium：Start 也要过配置门禁。
+
+### 修复
+
+- `toggle()` 启动前先看配置状态：写操作还在飞（`configureProc.running` /
+  `configurePending` / 两次 `omarchy-bar set`）就先挂起，写成功后在
+  `configureProc.onExited` 里接着启动；上一次写失败（`configDirty`）则先重写配置，
+  成功才启动。原来 Start 会直接 `systemctl start`，于是可能按旧音源/旧目标推流。
+- 写失败时清掉待启动标记并报 `config.writeFailed`，不会假装启动成功。
+- **Stop 不受任何门禁影响**，随时可停。
+- 新增 i18n `config.waiting`（等待中的提示）。
+
 ## 1.0.1 — 2026-12-12
 
 市场 review（issue #18059）的两条 Medium 修复。

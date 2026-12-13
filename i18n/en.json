@@ -22,5 +22,6 @@
   "config.saved": "Saved %1",
   "config.writeFailed": "Could not write the settings — the stream was left on the previous configuration.",
   "config.restartFailed": "Settings saved, but restarting the service failed.",
+  "config.waiting": "Waiting for the settings to apply…",
   "config.back": "Back to sources"
 }

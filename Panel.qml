@@ -147,6 +147,11 @@ Panel {
   // reported instead of claiming the settings were saved (the stream would
   // otherwise keep running on the previous destination or source).
   property bool restartAfterConfigure: false
+  // A Start pressed while the settings were still being written.
+  property bool startAfterConfigure: false
+  // The last settings write failed, so the service is still on the previous
+  // configuration and a Start has to re-apply before it can run.
+  property bool configDirty: false
   property string pendingStatus: ""
 
   function configure(newHost, newPort, restart) {
@@ -167,10 +172,37 @@ Panel {
     if (!statusProc.running) statusProc.running = true
   }
 
+  // Start waits for the selected settings to be applied. A write still in
+  // flight defers it, and a write that failed is retried first: otherwise the
+  // service comes up streaming the old source or sending audio to the old
+  // destination. Stop is never gated.
+  function startService() {
+    // Not gated on active: the status is refreshed asynchronously, so a Start
+    // right after a stop would otherwise see a stale true and never run.
+    if (actionProc.running) return
+    actionProc.command = ["systemctl", "--user", "start", service]
+    actionProc.running = true
+  }
+
   function toggle() {
     if (actionProc.running) return
-    actionProc.command = ["systemctl", "--user", active ? "stop" : "start", service]
-    actionProc.running = true
+    if (active) {
+      actionProc.command = ["systemctl", "--user", "stop", service]
+      actionProc.running = true
+      return
+    }
+    if (configureProc.running || configurePending || persistHostProc.running || persistPortProc.running) {
+      startAfterConfigure = true
+      pendingStatus = ""
+      statusMessage = strings.t("config.waiting")
+      return
+    }
+    if (configDirty) {
+      startAfterConfigure = true
+      configure(undefined, undefined, false)
+      return
+    }
+    startService()
   }
 
   function openWeb() {
@@ -284,13 +316,17 @@ Panel {
     command: [root.scriptPath, "configure", root.host, String(root.port), root.mode, root.target]
     onExited: function(exitCode) {
       if (exitCode !== 0) {
-        // Never restart on stale settings, and never report success.
+        // Never restart or start on stale settings, and never report success.
         root.restartAfterConfigure = false
+        root.startAfterConfigure = false
+        root.configDirty = true
         root.configurePending = false
         root.pendingStatus = ""
         root.statusMessage = strings.t("config.writeFailed")
         return
       }
+      // The write landed, so the service and the settings agree again.
+      root.configDirty = false
       if (root.configurePending) {
         root.configurePending = false
         var h = root.pendingHost
@@ -300,13 +336,11 @@ Panel {
         root.configure(h, p)
         return
       }
-      if (root.restartAfterConfigure) {
-        root.restartAfterConfigure = false
-        if (!root.active) {
-          root.statusMessage = root.pendingStatus !== "" ? root.pendingStatus : root.statusMessage
-          root.pendingStatus = ""
-          return
-        }
+      var wantRestart = root.restartAfterConfigure
+      var wantStart = root.startAfterConfigure
+      root.restartAfterConfigure = false
+      root.startAfterConfigure = false
+      if (wantRestart && root.active) {
         actionProc.command = ["systemctl", "--user", "restart", root.service]
         actionProc.running = true
         return
@@ -315,6 +349,9 @@ Panel {
         root.statusMessage = root.pendingStatus
         root.pendingStatus = ""
       }
+      // A Start that waited for this write runs now, on the settings it just
+      // applied.
+      if (wantStart) root.startService()
     }
   }
 
